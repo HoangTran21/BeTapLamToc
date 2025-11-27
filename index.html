@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Bé Tập Làm Tóc - Game Chibi</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&display=swap');
+  body {
+    background-color: #fff8dc;
+    background-image:
+      radial-gradient(circle at 10px 10px, rgba(255, 255, 255, 0.5) 2px, transparent 0),
+      radial-gradient(circle at 30px 30px, rgba(255, 255, 255, 0.5) 2px, transparent 0),
+      linear-gradient(to bottom right, rgba(255, 255, 255, 0.2), rgba(255, 250, 205, 0.4));
+    background-size: 40px 40px;
+    background-repeat: repeat;
+    background-attachment: fixed;
+    font-family: "Baloo 2", sans-serif;
+  }
+
+    #face-container {
+    width: 280px;
+    height: 280px;
+    overflow: hidden;
+    position: relative;
+    border-radius: 50%; /* ✅ tạo vùng tròn */
+    border: 6px solid transparent;
+    box-shadow: 0 0 0 0 rgba(255, 215, 0, 0);
+    transition: box-shadow 0.3s ease;
+    }
+
+  #face-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .hair-option img {
+    width: 90px;
+    height: 90px;
+    border-radius: 15px;
+    box-shadow: 0 4px 6px rgba(0,0,0,0.15);
+    transition: transform 0.2s;
+  }
+  .hair-option img:hover { transform: scale(1.1); }
+
+  .hair-shape-draggable {
+    position: absolute;
+    width: 200px;
+    height: 200px;
+    z-index: 1000;
+    cursor: grabbing;
+  }
+
+  #success-text {
+    transform: translateY(40px);
+    text-shadow: 2px 2px #fff;
+    z-index: 200;
+  }
+
+  @keyframes pop-up {
+    0% { transform: scale(0.5); opacity: 0; }
+    80% { transform: scale(1.1); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+  .pop-up-text { animation: pop-up 0.5s ease-out forwards; }
+
+    .success-glow {
+    animation: success-glow 1.5s infinite alternate;
+    border-radius: 50%;
+    }
+
+    @keyframes success-glow {
+    0% {
+        box-shadow: 0 0 10px 5px rgba(255, 215, 0, 0.4);
+    }
+    50% {
+        box-shadow: 0 0 25px 15px rgba(255, 255, 150, 0.9);
+    }
+    100% {
+        box-shadow: 0 0 10px 5px rgba(255, 215, 0, 0.4);
+    }
+    }
+
+  .cute-btn {
+    background-color: #fda4af;
+    border: 3px solid #fbcfe8;
+    color: white;
+    font-weight: bold;
+    border-radius: 50px;
+    padding: 8px 20px;
+    box-shadow: 0 4px #f472b6;
+  }
+  .cute-btn:active { transform: translateY(2px); box-shadow: 0 2px #f472b6; }
+
+</style>
+</head>
+
+<body class="flex flex-col items-center justify-center min-h-screen text-center">
+
+<header class="flex justify-between w-full max-w-md items-center mb-2">
+  <button id="reset-button" class="cute-btn">🔁 Chơi Lại</button>
+  <h1 class="text-3xl font-extrabold text-pink-600">Bé Tập Làm Tóc</h1>
+</header>
+
+<main class="relative flex flex-col items-center justify-center mb-8">
+  <div id="face-container" class="relative flex items-center justify-center">
+    <img id="face-img" src="assets/face.png" alt="Khuôn mặt">
+    <div id="success-feedback" class="absolute inset-0 flex flex-col items-center justify-center opacity-0 pointer-events-none">
+      <!-- <p id="success-text" class="text-5xl font-black text-green-600 pop-up-text">ĐÚNG RỒI!</p> -->
+    </div>
+  </div>
+</main>
+
+<footer id="hair-options-container" class="flex justify-around w-full max-w-md p-3 bg-white/70 rounded-3xl shadow-lg border-2 border-pink-200">
+  <div data-hair-id="1" class="hair-option">
+    <img src="assets/hair1.png" alt="Tóc 1">
+  </div>
+  <div data-hair-id="2" class="hair-option">
+    <img src="assets/hair2.png" alt="Tóc 2">
+  </div>
+  <div data-hair-id="3" class="hair-option">
+    <img src="assets/hair3.png" alt="Tóc 3">
+  </div>
+    <div data-hair-id="4" class="hair-option">
+    <img src="assets/hair4.png" alt="Tóc 4">
+  </div>
+</footer>
+
+<script>
+const synth = new Tone.PolySynth(Tone.Synth).toDestination();
+const successChord = ["C5","E5","G5"];
+let isDragging = false, activeElement=null, draggedClone=null;
+let xOffset=0, yOffset=0, hairChanged=false;
+
+const HAIR_OFFSETS = {
+  1: { dx: -5, dy: -90 },
+  2: { dx: -5, dy: -100 },
+  3: { dx: -5, dy: -85 }
+};
+
+const faceContainer=document.getElementById('face-container');
+const faceImg=document.getElementById('face-img');
+const successFeedback=document.getElementById('success-feedback');
+const resetButton=document.getElementById('reset-button');
+
+function getCoords(e){
+  return e.touches
+    ? {x:e.touches[0].clientX, y:e.touches[0].clientY}
+    : {x:e.clientX, y:e.clientY};
+}
+
+function dragStart(e){
+  const hairTemplate=e.target.closest('.hair-option');
+  if(!hairTemplate)return;
+  const hairId=hairTemplate.dataset.hairId;
+
+  draggedClone=document.createElement('img');
+  draggedClone.src=`assets/hair${hairId}.png`;
+  draggedClone.classList.add('hair-shape-draggable');
+  draggedClone.dataset.hairId=hairId;
+  document.body.appendChild(draggedClone);
+
+  activeElement=draggedClone; 
+  isDragging=true;
+  hairChanged=false;
+
+  const coords=getCoords(e);
+  const rect=hairTemplate.getBoundingClientRect();
+  activeElement.style.left=`${rect.left}px`;
+  activeElement.style.top=`${rect.top}px`;
+  xOffset=coords.x-rect.left; 
+  yOffset=coords.y-rect.top;
+
+  if(e.type.startsWith('touch')) e.preventDefault();
+}
+
+function drag(e){
+  if(!isDragging||!activeElement||hairChanged)return;
+  const {x,y}=getCoords(e);
+  activeElement.style.left=`${x-xOffset}px`;
+  activeElement.style.top=`${y-yOffset}px`;
+
+  // Kiểm tra xem tóc đang nằm trên vùng mặt chưa
+  const faceRect=faceContainer.getBoundingClientRect();
+  const hairRect=activeElement.getBoundingClientRect();
+  const cx=hairRect.left+hairRect.width/2;
+  const cy=hairRect.top+hairRect.height/2;
+
+  const inArea = cx>faceRect.left && cx<faceRect.right && cy>faceRect.top && cy<faceRect.bottom;
+  if(inArea) {
+    handleSuccessDrop(activeElement, faceRect);
+    hairChanged=true; // tránh gọi lại nhiều lần
+  }
+}
+
+function dragEnd(){
+  if(activeElement) activeElement.remove();
+  isDragging=false;
+  activeElement=null;
+  draggedClone=null;
+}
+
+function handleSuccessDrop(el,faceRect){
+  const id=el.dataset.hairId;
+  faceImg.src=`assets/face_hair_${id}.png`;
+  showSuccessFeedback();
+  el.remove();
+}
+
+function showSuccessFeedback(){
+  if(Tone.context.state!=='running') Tone.start();
+  synth.triggerAttackRelease(successChord,"8n");
+  successFeedback.classList.remove('opacity-0');
+  faceContainer.classList.add('success-glow');
+  setTimeout(()=>{
+    successFeedback.classList.add('opacity-0');
+    faceContainer.classList.remove('success-glow');
+  },2000);
+}
+
+function resetGame(){
+  successFeedback.classList.add('opacity-0');
+  faceContainer.classList.remove('success-glow');
+  faceImg.src="assets/face.png";
+}
+
+document.addEventListener('mousedown',dragStart);
+document.addEventListener('mousemove',drag);
+document.addEventListener('mouseup',dragEnd);
+document.addEventListener('touchstart',dragStart,{passive:false});
+document.addEventListener('touchmove',drag,{passive:false});
+document.addEventListener('touchend',dragEnd);
+resetButton.addEventListener('click',resetGame);
+</script>
+
+</body>
+</html>
